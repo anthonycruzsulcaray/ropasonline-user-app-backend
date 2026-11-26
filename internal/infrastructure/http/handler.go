@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/application"
+	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/infrastructure/http/dto"
 )
 
 type authUseCase interface {
@@ -26,32 +27,9 @@ type handler struct {
 	auth authUseCase
 }
 
-type credentialsRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
-}
-
-type confirmRequest struct {
-	Email string `json:"email"`
-	Code  string `json:"code"`
-}
-
-type emailRequest struct {
-	Email string `json:"email"`
-}
-
-type errorResponse struct {
-	Error errorDetail `json:"error"`
-}
-
-type errorDetail struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
 func RegisterRoutes(router gin.IRouter, auth authUseCase) {
 	h := &handler{auth: auth}
-	router.GET("/healthz", func(c *gin.Context) {
+	router.GET("/ping", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 
@@ -63,7 +41,7 @@ func RegisterRoutes(router gin.IRouter, auth authUseCase) {
 }
 
 func (h *handler) register(c *gin.Context) {
-	var request credentialsRequest
+	var request dto.RegisterRequest
 	if !decodeJSON(c, &request) {
 		return
 	}
@@ -78,14 +56,14 @@ func (h *handler) register(c *gin.Context) {
 		writeAuthError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{
-		"message":               "Registro completado.",
-		"confirmation_required": !confirmed,
+	c.JSON(http.StatusCreated, dto.RegisterResponse{
+		Message:              "Registro completado.",
+		ConfirmationRequired: !confirmed,
 	})
 }
 
 func (h *handler) confirm(c *gin.Context) {
-	var request confirmRequest
+	var request dto.ConfirmRequest
 	if !decodeJSON(c, &request) {
 		return
 	}
@@ -106,11 +84,11 @@ func (h *handler) confirm(c *gin.Context) {
 		writeAuthError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "Cuenta confirmada."})
+	c.JSON(http.StatusOK, dto.MessageResponse{Message: "Cuenta confirmada."})
 }
 
 func (h *handler) resendConfirmation(c *gin.Context) {
-	var request emailRequest
+	var request dto.EmailRequest
 	if !decodeJSON(c, &request) {
 		return
 	}
@@ -126,18 +104,16 @@ func (h *handler) resendConfirmation(c *gin.Context) {
 		return
 	}
 
-	response := gin.H{"message": "Código de confirmación reenviado."}
-	if delivery.DeliveryMedium != "" {
-		response["delivery_medium"] = delivery.DeliveryMedium
-	}
-	if delivery.Destination != "" {
-		response["destination"] = delivery.Destination
+	response := dto.ResendConfirmationResponse{
+		Message:        "Código de confirmación reenviado.",
+		DeliveryMedium: delivery.DeliveryMedium,
+		Destination:    delivery.Destination,
 	}
 	c.JSON(http.StatusOK, response)
 }
 
 func (h *handler) login(c *gin.Context) {
-	var request credentialsRequest
+	var request dto.CredentialsRequest
 	if !decodeJSON(c, &request) {
 		return
 	}
@@ -152,7 +128,13 @@ func (h *handler) login(c *gin.Context) {
 		writeAuthError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, tokens)
+	c.JSON(http.StatusOK, dto.TokensResponse{
+		AccessToken:  tokens.AccessToken,
+		IDToken:      tokens.IDToken,
+		RefreshToken: tokens.RefreshToken,
+		TokenType:    tokens.TokenType,
+		ExpiresIn:    tokens.ExpiresIn,
+	})
 }
 
 func decodeJSON(c *gin.Context, destination any) bool {
@@ -177,6 +159,8 @@ func validEmail(value string) bool {
 
 func writeAuthError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, application.ErrEmailAlreadyExistsInCognito):
+		writeError(c, http.StatusConflict, "email_already_exists_in_cognito", "El correo ya existe en Cognito.")
 	case errors.Is(err, application.ErrEmailAlreadyExists):
 		writeError(c, http.StatusConflict, "email_already_exists", "Ya existe una cuenta con ese correo.")
 	case errors.Is(err, application.ErrInvalidCredentials):
@@ -199,6 +183,9 @@ func writeAuthError(c *gin.Context, err error) {
 		writeError(c, http.StatusConflict, "user_already_confirmed", "La cuenta ya está confirmada.")
 	case errors.Is(err, application.ErrCodeDeliveryFailure):
 		writeError(c, http.StatusBadGateway, "code_delivery_failure", "Cognito no pudo enviar el código. Inténtalo más tarde.")
+	case errors.Is(err, application.ErrRegistrationInconsistent):
+		log.Printf("user registration requires reconciliation: %v", err)
+		writeError(c, http.StatusInternalServerError, "registration_inconsistent", "No fue posible completar el registro. Contacta con soporte.")
 	default:
 		log.Printf("auth provider error: %v", err)
 		writeError(c, http.StatusBadGateway, "auth_provider_error", "No fue posible completar la solicitud de autenticación.")
@@ -206,7 +193,7 @@ func writeAuthError(c *gin.Context, err error) {
 }
 
 func writeError(c *gin.Context, status int, code, message string) {
-	c.AbortWithStatusJSON(status, errorResponse{
-		Error: errorDetail{Code: code, Message: message},
+	c.AbortWithStatusJSON(status, dto.ErrorResponse{
+		Error: dto.ErrorDetail{Code: code, Message: message},
 	})
 }

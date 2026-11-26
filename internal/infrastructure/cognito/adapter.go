@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
@@ -20,23 +21,43 @@ type Adapter struct {
 	client       *cognitoidentityprovider.Client
 	clientID     string
 	clientSecret string
+	userPoolID   string
 }
 
-func New(cfg aws.Config, clientID, clientSecret string) *Adapter {
+func New(cfg aws.Config, clientID, clientSecret, userPoolID string) *Adapter {
 	return &Adapter{
 		client:       cognitoidentityprovider.NewFromConfig(cfg),
 		clientID:     clientID,
 		clientSecret: clientSecret,
+		userPoolID:   userPoolID,
 	}
 }
 
-func (a *Adapter) SignUp(ctx context.Context, email, password string) (bool, error) {
+func (a *Adapter) EmailExists(ctx context.Context, email string) (bool, error) {
+	_, err := a.client.AdminGetUser(ctx, &cognitoidentityprovider.AdminGetUserInput{
+		UserPoolId: aws.String(a.userPoolID),
+		Username:   aws.String(email),
+	})
+	if err == nil {
+		return true, nil
+	}
+
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) && apiErr.ErrorCode() == "UserNotFoundException" {
+		return false, nil
+	}
+	return false, fmt.Errorf("cognito check user email: %w", err)
+}
+
+func (a *Adapter) SignUp(ctx context.Context, email, password string, mysqlUserID int64) (bool, error) {
 	input := &cognitoidentityprovider.SignUpInput{
 		ClientId: aws.String(a.clientID),
 		Password: aws.String(password),
 		Username: aws.String(email),
 		UserAttributes: []types.AttributeType{
 			{Name: aws.String("email"), Value: aws.String(email)},
+			{Name: aws.String("custom:_id"), Value: aws.String(strconv.FormatInt(mysqlUserID, 10))},
+			{Name: aws.String("custom:_userType"), Value: aws.String("user-app")},
 		},
 	}
 	if a.clientSecret != "" {
@@ -50,14 +71,25 @@ func (a *Adapter) SignUp(ctx context.Context, email, password string) (bool, err
 	return output.UserConfirmed, nil
 }
 
-func (a *Adapter) ConfirmSignUp(ctx context.Context, email, code string) error {
+func (a *Adapter) DeleteUser(ctx context.Context, username string) error {
+	_, err := a.client.AdminDeleteUser(ctx, &cognitoidentityprovider.AdminDeleteUserInput{
+		UserPoolId: aws.String(a.userPoolID),
+		Username:   aws.String(username),
+	})
+	if err != nil {
+		return fmt.Errorf("cognito delete user: %w", err)
+	}
+	return nil
+}
+
+func (a *Adapter) ConfirmSignUp(ctx context.Context, username, code string) error {
 	input := &cognitoidentityprovider.ConfirmSignUpInput{
 		ClientId:         aws.String(a.clientID),
 		ConfirmationCode: aws.String(code),
-		Username:         aws.String(email),
+		Username:         aws.String(username),
 	}
 	if a.clientSecret != "" {
-		input.SecretHash = aws.String(a.secretHash(email))
+		input.SecretHash = aws.String(a.secretHash(username))
 	}
 
 	if _, err := a.client.ConfirmSignUp(ctx, input); err != nil {
@@ -66,13 +98,13 @@ func (a *Adapter) ConfirmSignUp(ctx context.Context, email, code string) error {
 	return nil
 }
 
-func (a *Adapter) ResendConfirmationCode(ctx context.Context, email string) (application.CodeDelivery, error) {
+func (a *Adapter) ResendConfirmationCode(ctx context.Context, username string) (application.CodeDelivery, error) {
 	input := &cognitoidentityprovider.ResendConfirmationCodeInput{
 		ClientId: aws.String(a.clientID),
-		Username: aws.String(email),
+		Username: aws.String(username),
 	}
 	if a.clientSecret != "" {
-		input.SecretHash = aws.String(a.secretHash(email))
+		input.SecretHash = aws.String(a.secretHash(username))
 	}
 
 	output, err := a.client.ResendConfirmationCode(ctx, input)
@@ -90,13 +122,13 @@ func (a *Adapter) ResendConfirmationCode(ctx context.Context, email string) (app
 	return delivery, nil
 }
 
-func (a *Adapter) Login(ctx context.Context, email, password string) (application.Tokens, error) {
+func (a *Adapter) Login(ctx context.Context, username, password string) (application.Tokens, error) {
 	authParameters := map[string]string{
-		"USERNAME": email,
+		"USERNAME": username,
 		"PASSWORD": password,
 	}
 	if a.clientSecret != "" {
-		authParameters["SECRET_HASH"] = a.secretHash(email)
+		authParameters["SECRET_HASH"] = a.secretHash(username)
 	}
 
 	output, err := a.client.InitiateAuth(ctx, &cognitoidentityprovider.InitiateAuthInput{
@@ -140,8 +172,12 @@ func mapCognitoError(operation string, err error) error {
 
 	var mapped error
 	switch apiErr.ErrorCode() {
-	case "UsernameExistsException":
-		mapped = application.ErrEmailAlreadyExists
+	case "UsernameExistsException", "AliasExistsException":
+		if operation == "sign up" {
+			mapped = application.ErrEmailAlreadyExistsInCognito
+		} else {
+			mapped = application.ErrInvalidInput
+		}
 	case "NotAuthorizedException":
 		if operation == "resend confirmation" {
 			mapped = application.ErrUserAlreadyConfirmed

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log"
 	"net/http"
@@ -12,11 +13,13 @@ import (
 
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/gin-gonic/gin"
+	_ "github.com/go-sql-driver/mysql"
 
 	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/application"
 	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/infrastructure/cognito"
 	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/infrastructure/config"
 	httpapi "github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/infrastructure/http"
+	mysqladapter "github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/infrastructure/persistence/mysql"
 )
 
 func main() {
@@ -33,13 +36,26 @@ func main() {
 		log.Fatal(err)
 	}
 
+	mysqlDB, err := sql.Open("mysql", cfg.MySQLDSN)
+	if err != nil {
+		log.Fatalf("open MySQL connection: %v", err)
+	}
+	defer mysqlDB.Close()
+	mysqlCtx, cancelMySQL := context.WithTimeout(context.Background(), 10*time.Second)
+	if err := mysqlDB.PingContext(mysqlCtx); err != nil {
+		cancelMySQL()
+		log.Fatalf("connect to MySQL: %v", err)
+	}
+	cancelMySQL()
+
 	awsCfg, err := awsconfig.LoadDefaultConfig(context.Background(), awsconfig.WithRegion(cfg.AWSRegion))
 	if err != nil {
 		log.Fatalf("load AWS configuration: %v", err)
 	}
 
-	cognitoClient := cognito.New(awsCfg, cfg.CognitoClientID, cfg.CognitoClientSecret)
-	authService := application.NewAuthService(cognitoClient)
+	cognitoClient := cognito.New(awsCfg, cfg.CognitoClientID, cfg.CognitoClientSecret, cfg.CognitoUserPoolID)
+	userRepository := mysqladapter.NewUserRepository(mysqlDB)
+	authService := application.NewAuthService(userRepository, cognitoClient)
 	router := gin.New()
 	router.Use(gin.Logger(), gin.Recovery())
 	httpapi.RegisterRoutes(router, authService)

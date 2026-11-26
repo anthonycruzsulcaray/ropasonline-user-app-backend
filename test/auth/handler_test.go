@@ -92,6 +92,22 @@ func TestRegisterRequestsConfirmationWhenCognitoRequiresIt(t *testing.T) {
 	}
 }
 
+func TestRegisterReportsCognitoEmailConflict(t *testing.T) {
+	auth := &fakeAuth{err: application.ErrEmailAlreadyExistsInCognito}
+	request := httptest.NewRequest(http.MethodPost, "/api/auth/register",
+		bytes.NewBufferString(`{"email":"user@example.com","password":"StrongPass123!"}`))
+	response := httptest.NewRecorder()
+
+	newRouter(auth).ServeHTTP(response, request)
+
+	if response.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusConflict)
+	}
+	if !bytes.Contains(response.Body.Bytes(), []byte("El correo ya existe en Cognito.")) {
+		t.Fatalf("response does not identify Cognito conflict: %s", response.Body.String())
+	}
+}
+
 func TestConfirmAcceptsCognitoCode(t *testing.T) {
 	auth := &fakeAuth{}
 	request := httptest.NewRequest(http.MethodPost, "/api/auth/confirm",

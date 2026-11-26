@@ -14,6 +14,8 @@ type Config struct {
 	AWSRegion           string
 	CognitoClientID     string
 	CognitoClientSecret string
+	CognitoUserPoolID   string
+	MySQLDSN            string
 	HTTPAddr            string
 }
 
@@ -54,6 +56,8 @@ func Load() (Config, error) {
 		AWSRegion:           strings.TrimSpace(os.Getenv("AWS_REGION")),
 		CognitoClientID:     strings.TrimSpace(os.Getenv("COGNITO_CLIENT_ID")),
 		CognitoClientSecret: strings.TrimSpace(os.Getenv("COGNITO_CLIENT_SECRET")),
+		CognitoUserPoolID:   strings.TrimSpace(os.Getenv("COGNITO_USER_POOL_ID")),
+		MySQLDSN:            strings.TrimSpace(os.Getenv("MYSQL_DSN")),
 		HTTPAddr:            strings.TrimSpace(os.Getenv("HTTP_ADDR")),
 	}
 
@@ -62,6 +66,12 @@ func Load() (Config, error) {
 	}
 	if cfg.CognitoClientID == "" {
 		return Config{}, fmt.Errorf("COGNITO_CLIENT_ID is required")
+	}
+	if cfg.CognitoUserPoolID == "" {
+		return Config{}, fmt.Errorf("COGNITO_USER_POOL_ID is required")
+	}
+	if cfg.MySQLDSN == "" {
+		return Config{}, fmt.Errorf("MYSQL_DSN is required")
 	}
 	if cfg.HTTPAddr == "" {
 		cfg.HTTPAddr = ":8080"

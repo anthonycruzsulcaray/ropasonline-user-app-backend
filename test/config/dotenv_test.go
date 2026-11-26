@@ -21,6 +21,8 @@ func TestLoadDotEnvFromParentDirectory(t *testing.T) {
 
 	t.Setenv("AWS_REGION", "")
 	t.Setenv("COGNITO_CLIENT_ID", "from-environment")
+	t.Setenv("COGNITO_USER_POOL_ID", "pool-id")
+	t.Setenv("MYSQL_DSN", "user:password@tcp(localhost:3306)/ropas_online_auth?parseTime=true")
 	if err := config.LoadDotEnvFrom(startDir); err != nil {
 		t.Fatalf("load .env: %v", err)
 	}
