@@ -50,8 +50,7 @@ func NewAuthService(users UserRepository, cognito IdentityProvider) *AuthService
 
 func (service *AuthService) Register(ctx context.Context, email, password string) (bool, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
-	var username_uuid_v4 = uuid.New()
-	username_uuid := username_uuid_v4.String()
+	username_uuid_v4 := uuid.New().String()
 
 	errValidate := user.New(email)
 	if errValidate != nil {
@@ -75,14 +74,13 @@ func (service *AuthService) Register(ctx context.Context, email, password string
 	}
 
 	newUser := &user.User{
-		Uuid:  username_uuid,
+		Uuid:  username_uuid_v4,
 		Email: email,
 	}
 	mysqlUserID, err := service.users.Create(ctx, newUser)
 	if err != nil {
 		return false, fmt.Errorf("save user in MySQL: %w", err)
 	}
-	// newUser.Id = uint64(mysqlUserID)
 
 	confirmed, err := service.cognito.SignUp(ctx, email, password, mysqlUserID)
 	if err != nil {
