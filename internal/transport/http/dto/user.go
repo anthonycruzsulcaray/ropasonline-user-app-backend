@@ -6,7 +6,7 @@ type UserRequest struct {
 }
 
 type UserResponse struct {
-	ID    string `json:"id"`
+	Uuid  string `json:"uuid"`
 	Name  string `json:"name"`
 	Email string `json:"email"`
 }

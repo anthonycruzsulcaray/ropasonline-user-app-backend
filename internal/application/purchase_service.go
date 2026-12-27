@@ -7,16 +7,17 @@ import (
 	"time"
 
 	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/domain"
+	"github.com/google/uuid"
 )
 
 var ErrPurchaseNotFound = errors.New("compra no encontrada")
 
 type PurchaseRepository interface {
 	Create(ctx context.Context, purchase domain.Purchase) error
-	GetByID(ctx context.Context, userID, id string) (domain.Purchase, error)
-	List(ctx context.Context, userID string, limit, offset int) ([]domain.Purchase, error)
+	GetByUuid(ctx context.Context, userUuid, purchaseUuid string) (domain.Purchase, error)
+	List(ctx context.Context, userUuid string, limit, offset int) ([]domain.Purchase, error)
 	Update(ctx context.Context, purchase domain.Purchase) (domain.Purchase, error)
-	Delete(ctx context.Context, userID, id string) error
+	Delete(ctx context.Context, userUuid, purchaseUuid string) error
 }
 
 type PurchaseService struct {
@@ -27,12 +28,9 @@ func NewPurchaseService(purchases PurchaseRepository) *PurchaseService {
 	return &PurchaseService{purchases: purchases}
 }
 
-func (s *PurchaseService) Create(ctx context.Context, userID, currency string, items []domain.PurchaseItem) (domain.Purchase, error) {
-	id, err := newID()
-	if err != nil {
-		return domain.Purchase{}, fmt.Errorf("generar identificador de compra: %w", err)
-	}
-	purchase, err := domain.NewPurchase(id, userID, currency, items, time.Now().UTC().Truncate(time.Microsecond))
+func (s *PurchaseService) Create(ctx context.Context, userUuid, currency string, items []domain.PurchaseItem) (domain.Purchase, error) {
+	purchaseUuid := uuid.NewString()
+	purchase, err := domain.NewPurchase(purchaseUuid, userUuid, currency, items, time.Now().UTC().Truncate(time.Microsecond))
 	if err != nil {
 		return domain.Purchase{}, err
 	}
@@ -42,22 +40,22 @@ func (s *PurchaseService) Create(ctx context.Context, userID, currency string, i
 	return purchase, nil
 }
 
-func (s *PurchaseService) GetByID(ctx context.Context, userID, id string) (domain.Purchase, error) {
-	return s.purchases.GetByID(ctx, userID, id)
+func (s *PurchaseService) GetByUuid(ctx context.Context, userUuid, purchaseUuid string) (domain.Purchase, error) {
+	return s.purchases.GetByUuid(ctx, userUuid, purchaseUuid)
 }
 
-func (s *PurchaseService) List(ctx context.Context, userID string, limit, offset int) ([]domain.Purchase, error) {
-	return s.purchases.List(ctx, userID, limit, offset)
+func (s *PurchaseService) List(ctx context.Context, userUuid string, limit, offset int) ([]domain.Purchase, error) {
+	return s.purchases.List(ctx, userUuid, limit, offset)
 }
 
-func (s *PurchaseService) Update(ctx context.Context, userID, id, currency string, items []domain.PurchaseItem) (domain.Purchase, error) {
-	purchase, err := domain.NewPurchase(id, userID, currency, items, time.Time{})
+func (s *PurchaseService) Update(ctx context.Context, userUuid, purchaseUuid, currency string, items []domain.PurchaseItem) (domain.Purchase, error) {
+	purchase, err := domain.NewPurchase(purchaseUuid, userUuid, currency, items, time.Time{})
 	if err != nil {
 		return domain.Purchase{}, err
 	}
 	return s.purchases.Update(ctx, purchase)
 }
 
-func (s *PurchaseService) Delete(ctx context.Context, userID, id string) error {
-	return s.purchases.Delete(ctx, userID, id)
+func (s *PurchaseService) Delete(ctx context.Context, userUuid, purchaseUuid string) error {
+	return s.purchases.Delete(ctx, userUuid, purchaseUuid)
 }

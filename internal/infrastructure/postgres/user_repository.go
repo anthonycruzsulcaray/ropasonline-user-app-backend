@@ -18,16 +18,16 @@ func NewUserRepository(db *sql.DB) *UserRepository {
 }
 
 func (r *UserRepository) Create(ctx context.Context, user domain.User) error {
-	_, err := r.db.ExecContext(ctx, `INSERT INTO users (id, name, email) VALUES ($1, $2, $3)`, user.ID, user.Name, user.Email)
+	_, err := r.db.ExecContext(ctx, `INSERT INTO users (uuid, name, email) VALUES ($1, $2, $3)`, user.Uuid, user.Name, user.Email)
 	if err != nil {
 		return databaseError(ctx, "guardar usuario", err)
 	}
 	return nil
 }
 
-func (r *UserRepository) GetByID(ctx context.Context, id string) (domain.User, error) {
+func (r *UserRepository) GetByUuid(ctx context.Context, userUuid string) (domain.User, error) {
 	var user domain.User
-	err := r.db.QueryRowContext(ctx, `SELECT id, name, email FROM users WHERE id = $1`, id).Scan(&user.ID, &user.Name, &user.Email)
+	err := r.db.QueryRowContext(ctx, `SELECT uuid, name, email FROM users WHERE uuid = $1`, userUuid).Scan(&user.Uuid, &user.Name, &user.Email)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.User{}, application.ErrUserNotFound
 	}

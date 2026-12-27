@@ -24,8 +24,8 @@ func (r *PurchaseRepository) Create(ctx context.Context, purchase domain.Purchas
 	}
 	defer tx.Rollback()
 
-	result, err := tx.ExecContext(ctx, `INSERT INTO purchases (id, user_id, currency, created_at)
-		SELECT $1, id, $3, $4 FROM users WHERE id = $2`, purchase.ID, purchase.UserID, purchase.Currency, purchase.CreatedAt)
+	result, err := tx.ExecContext(ctx, `INSERT INTO purchases (uuid, user_uuid, currency, created_at)
+		SELECT $1, uuid, $3, $4 FROM users WHERE uuid = $2`, purchase.Uuid, purchase.UserUuid, purchase.Currency, purchase.CreatedAt)
 	if err != nil {
 		return databaseError(ctx, "registrar compra", err)
 	}
@@ -45,11 +45,11 @@ func (r *PurchaseRepository) Create(ctx context.Context, purchase domain.Purchas
 	return nil
 }
 
-func (r *PurchaseRepository) GetByID(ctx context.Context, userID, id string) (domain.Purchase, error) {
-	purchases, err := r.queryPurchases(ctx, `SELECT p.id, p.user_id, p.currency, p.created_at,
-		i.name, i.size, i.color, i.quantity, i.unit_price_minor
-		FROM purchases p JOIN purchase_items i ON i.purchase_id = p.id
-		WHERE p.user_id = $1 AND p.id = $2 ORDER BY i.position`, userID, id)
+func (r *PurchaseRepository) GetByUuid(ctx context.Context, userUuid, purchaseUuid string) (domain.Purchase, error) {
+	purchases, err := r.queryPurchases(ctx, `	SELECT p.uuid, p.user_uuid, p.currency, p.created_at,
+	i.name, i.size, i.color, i.quantity, i.unit_price_minor
+	FROM purchases p JOIN purchase_items i ON i.purchase_uuid = p.uuid
+	WHERE p.user_uuid = $1 AND p.uuid = $2 ORDER BY i.position`, userUuid, purchaseUuid)
 	if err != nil {
 		return domain.Purchase{}, err
 	}
@@ -59,14 +59,14 @@ func (r *PurchaseRepository) GetByID(ctx context.Context, userID, id string) (do
 	return purchases[0], nil
 }
 
-func (r *PurchaseRepository) List(ctx context.Context, userID string, limit, offset int) ([]domain.Purchase, error) {
+func (r *PurchaseRepository) List(ctx context.Context, userUuid string, limit, offset int) ([]domain.Purchase, error) {
 	return r.queryPurchases(ctx, `WITH page AS (
-		SELECT id, user_id, currency, created_at FROM purchases
-		WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3
+		SELECT uuid, user_uuid, currency, created_at FROM purchases
+		WHERE user_uuid = $1 ORDER BY created_at DESC, uuid DESC LIMIT $2 OFFSET $3
 	)
-	SELECT p.id, p.user_id, p.currency, p.created_at, i.name, i.size, i.color, i.quantity, i.unit_price_minor
-	FROM page p JOIN purchase_items i ON i.purchase_id = p.id
-	ORDER BY p.created_at DESC, p.id DESC, i.position`, userID, limit, offset)
+	SELECT p.uuid, p.user_uuid, p.currency, p.created_at, i.name, i.size, i.color, i.quantity, i.unit_price_minor
+	FROM page p JOIN purchase_items i ON i.purchase_uuid = p.uuid
+	ORDER BY p.created_at DESC, p.uuid DESC, i.position`, userUuid, limit, offset)
 }
 
 func (r *PurchaseRepository) Update(ctx context.Context, purchase domain.Purchase) (domain.Purchase, error) {
@@ -76,8 +76,8 @@ func (r *PurchaseRepository) Update(ctx context.Context, purchase domain.Purchas
 	}
 	defer tx.Rollback()
 
-	err = tx.QueryRowContext(ctx, `UPDATE purchases SET currency = $3 WHERE user_id = $1 AND id = $2
-		RETURNING created_at`, purchase.UserID, purchase.ID, purchase.Currency).Scan(&purchase.CreatedAt)
+	err = tx.QueryRowContext(ctx, `UPDATE purchases SET currency = $3 WHERE user_uuid = $1 AND uuid = $2
+		RETURNING created_at`, purchase.UserUuid, purchase.Uuid, purchase.Currency).Scan(&purchase.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Purchase{}, application.ErrPurchaseNotFound
 	}
@@ -85,7 +85,7 @@ func (r *PurchaseRepository) Update(ctx context.Context, purchase domain.Purchas
 		return domain.Purchase{}, databaseError(ctx, "actualizar compra", err)
 	}
 	purchase.CreatedAt = purchase.CreatedAt.UTC()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM purchase_items WHERE purchase_id = $1`, purchase.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM purchase_items WHERE purchase_uuid = $1`, purchase.Uuid); err != nil {
 		return domain.Purchase{}, databaseError(ctx, "reemplazar prendas", err)
 	}
 	if err := insertItems(ctx, tx, purchase); err != nil {
@@ -97,8 +97,8 @@ func (r *PurchaseRepository) Update(ctx context.Context, purchase domain.Purchas
 	return purchase, nil
 }
 
-func (r *PurchaseRepository) Delete(ctx context.Context, userID, id string) error {
-	result, err := r.db.ExecContext(ctx, `DELETE FROM purchases WHERE user_id = $1 AND id = $2`, userID, id)
+func (r *PurchaseRepository) Delete(ctx context.Context, userUuid, purchaseUuid string) error {
+	result, err := r.db.ExecContext(ctx, `DELETE FROM purchases WHERE user_uuid = $1 AND uuid = $2`, userUuid, purchaseUuid)
 	if err != nil {
 		return databaseError(ctx, "eliminar compra", err)
 	}
@@ -115,8 +115,8 @@ func (r *PurchaseRepository) Delete(ctx context.Context, userID, id string) erro
 func insertItems(ctx context.Context, tx *sql.Tx, purchase domain.Purchase) error {
 	for i, item := range purchase.Items {
 		_, err := tx.ExecContext(ctx, `INSERT INTO purchase_items
-			(purchase_id, position, name, size, color, quantity, unit_price_minor)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`, purchase.ID, i, item.Name, item.Size,
+			(purchase_uuid, position, name, size, color, quantity, unit_price_minor)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)`, purchase.Uuid, i, item.Name, item.Size,
 			item.Color, item.Quantity, item.UnitPriceMinor)
 		if err != nil {
 			return databaseError(ctx, "guardar prenda", err)
@@ -135,12 +135,12 @@ func (r *PurchaseRepository) queryPurchases(ctx context.Context, query string, a
 	for rows.Next() {
 		var purchase domain.Purchase
 		var item domain.PurchaseItem
-		if err := rows.Scan(&purchase.ID, &purchase.UserID, &purchase.Currency, &purchase.CreatedAt,
+		if err := rows.Scan(&purchase.Uuid, &purchase.UserUuid, &purchase.Currency, &purchase.CreatedAt,
 			&item.Name, &item.Size, &item.Color, &item.Quantity, &item.UnitPriceMinor); err != nil {
 			return nil, databaseError(ctx, "leer compra", err)
 		}
 		purchase.CreatedAt = purchase.CreatedAt.UTC()
-		if len(purchases) == 0 || purchases[len(purchases)-1].ID != purchase.ID {
+		if len(purchases) == 0 || purchases[len(purchases)-1].Uuid != purchase.Uuid {
 			purchases = append(purchases, purchase)
 		}
 		last := &purchases[len(purchases)-1]

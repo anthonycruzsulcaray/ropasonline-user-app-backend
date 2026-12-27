@@ -24,8 +24,8 @@ type PurchaseItemResponse struct {
 }
 
 type PurchaseResponse struct {
-	ID         string                 `json:"id"`
-	UserID     string                 `json:"user_id"`
+	Uuid       string                 `json:"uuid"`
+	UserUuid   string                 `json:"user_uuid"`
 	Currency   string                 `json:"currency"`
 	Items      []PurchaseItemResponse `json:"items"`
 	TotalMinor int64                  `json:"total_minor"`

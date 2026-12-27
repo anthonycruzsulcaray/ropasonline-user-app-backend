@@ -9,11 +9,11 @@ import (
 )
 
 func TestNewUser(t *testing.T) {
-	user, err := domain.NewUser(" user-1 ", " Ana ", "ana@example.com")
+	user, err := domain.NewUser(" 11111111-1111-4111-8111-111111111111 ", " Ana ", "ana@example.com")
 	if err != nil {
 		t.Fatalf("NewUser() error = %v", err)
 	}
-	if user.ID != "user-1" || user.Name != "Ana" {
+	if user.Uuid != "11111111-1111-4111-8111-111111111111" || user.Name != "Ana" {
 		t.Fatalf("NewUser() = %+v, want trimmed ID and name", user)
 	}
 }
@@ -26,10 +26,10 @@ func TestNewUserRejectsInvalidValues(t *testing.T) {
 		email string
 	}{
 		{name: "missing ID", label: "Ana", email: "ana@example.com"},
-		{name: "missing name", id: "user-1", email: "ana@example.com"},
-		{name: "invalid email", id: "user-1", label: "Ana", email: "not-an-email"},
-		{name: "nombre demasiado largo", id: "user-1", label: strings.Repeat("a", 201), email: "ana@example.com"},
-		{name: "nombre con carácter nulo", id: "user-1", label: "Ana\x00", email: "ana@example.com"},
+		{name: "missing name", id: "11111111-1111-4111-8111-111111111111", email: "ana@example.com"},
+		{name: "invalid email", id: "11111111-1111-4111-8111-111111111111", label: "Ana", email: "not-an-email"},
+		{name: "nombre demasiado largo", id: "11111111-1111-4111-8111-111111111111", label: strings.Repeat("a", 201), email: "ana@example.com"},
+		{name: "nombre con carácter nulo", id: "11111111-1111-4111-8111-111111111111", label: "Ana\x00", email: "ana@example.com"},
 	}
 
 	for _, test := range tests {

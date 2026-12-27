@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/google/uuid"
 )
 
 var ErrInvalidPurchase = errors.New("compra inválida")
@@ -18,18 +20,26 @@ type PurchaseItem struct {
 }
 
 type Purchase struct {
-	ID        string
-	UserID    string
+	Uuid      string
+	UserUuid  string
 	Currency  string
 	Items     []PurchaseItem
 	CreatedAt time.Time
 }
 
-func NewPurchase(id, userID, currency string, items []PurchaseItem, createdAt time.Time) (Purchase, error) {
-	id = strings.TrimSpace(id)
-	userID = strings.TrimSpace(userID)
+func NewPurchase(purchaseUuid, userUuid, currency string, items []PurchaseItem, createdAt time.Time) (Purchase, error) {
+	purchaseUuid = strings.TrimSpace(purchaseUuid)
+	userUuid = strings.TrimSpace(userUuid)
 	currency = strings.TrimSpace(currency)
-	if id == "" || userID == "" || len(currency) != 3 || len(items) == 0 || len(items) > 100 {
+	parsedPurchaseUuid, err := uuid.Parse(purchaseUuid)
+	if err != nil || parsedPurchaseUuid.String() != purchaseUuid {
+		return Purchase{}, ErrInvalidPurchase
+	}
+	parsedUserUuid, err := uuid.Parse(userUuid)
+	if err != nil || parsedUserUuid.String() != userUuid {
+		return Purchase{}, ErrInvalidPurchase
+	}
+	if len(currency) != 3 || len(items) == 0 || len(items) > 100 {
 		return Purchase{}, ErrInvalidPurchase
 	}
 	for _, c := range currency {
@@ -49,7 +59,7 @@ func NewPurchase(id, userID, currency string, items []PurchaseItem, createdAt ti
 		}
 		cleanItems[i] = item
 	}
-	return Purchase{ID: id, UserID: userID, Currency: currency, Items: cleanItems, CreatedAt: createdAt}, nil
+	return Purchase{Uuid: purchaseUuid, UserUuid: userUuid, Currency: currency, Items: cleanItems, CreatedAt: createdAt}, nil
 }
 
 func validText(value string, maxLength int) bool {

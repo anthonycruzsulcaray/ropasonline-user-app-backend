@@ -8,10 +8,10 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/application"
 	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/domain"
@@ -19,15 +19,15 @@ import (
 )
 
 type PurchaseService interface {
-	Create(ctx context.Context, userID, currency string, items []domain.PurchaseItem) (domain.Purchase, error)
-	GetByID(ctx context.Context, userID, id string) (domain.Purchase, error)
-	List(ctx context.Context, userID string, limit, offset int) ([]domain.Purchase, error)
-	Update(ctx context.Context, userID, id, currency string, items []domain.PurchaseItem) (domain.Purchase, error)
-	Delete(ctx context.Context, userID, id string) error
+	Create(ctx context.Context, userUuid, currency string, items []domain.PurchaseItem) (domain.Purchase, error)
+	GetByUuid(ctx context.Context, userUuid, purchaseUuid string) (domain.Purchase, error)
+	List(ctx context.Context, userUuid string, limit, offset int) ([]domain.Purchase, error)
+	Update(ctx context.Context, userUuid, purchaseUuid, currency string, items []domain.PurchaseItem) (domain.Purchase, error)
+	Delete(ctx context.Context, userUuid, purchaseUuid string) error
 }
 
 func validatePurchaseIDs(c *gin.Context) {
-	if !validID(c.Param("user_id")) || (c.Param("purchase_id") != "" && !validID(c.Param("purchase_id"))) {
+	if !validUuid(c.Param("user_uuid")) || (c.Param("purchase_uuid") != "" && !validUuid(c.Param("purchase_uuid"))) {
 		http.NotFound(c.Writer, c.Request)
 		c.Abort()
 		return
@@ -69,10 +69,10 @@ func (h *Handler) savePurchase(c *gin.Context) {
 	var err error
 	status := http.StatusCreated
 	if c.Request.Method == http.MethodPost {
-		purchase, err = h.purchases.Create(c.Request.Context(), c.Param("user_id"), request.Currency, items)
+		purchase, err = h.purchases.Create(c.Request.Context(), c.Param("user_uuid"), request.Currency, items)
 	} else {
 		status = http.StatusOK
-		purchase, err = h.purchases.Update(c.Request.Context(), c.Param("user_id"), c.Param("purchase_id"), request.Currency, items)
+		purchase, err = h.purchases.Update(c.Request.Context(), c.Param("user_uuid"), c.Param("purchase_uuid"), request.Currency, items)
 	}
 	if handlePurchaseError(c.Writer, err) {
 		return
@@ -84,7 +84,7 @@ func (h *Handler) getPurchase(c *gin.Context) {
 	if _, ok := purchaseQuery(c, false); !ok {
 		return
 	}
-	purchase, err := h.purchases.GetByID(c.Request.Context(), c.Param("user_id"), c.Param("purchase_id"))
+	purchase, err := h.purchases.GetByUuid(c.Request.Context(), c.Param("user_uuid"), c.Param("purchase_uuid"))
 	if handlePurchaseError(c.Writer, err) {
 		return
 	}
@@ -95,7 +95,7 @@ func (h *Handler) deletePurchase(c *gin.Context) {
 	if _, ok := purchaseQuery(c, false); !ok {
 		return
 	}
-	if handlePurchaseError(c.Writer, h.purchases.Delete(c.Request.Context(), c.Param("user_id"), c.Param("purchase_id"))) {
+	if handlePurchaseError(c.Writer, h.purchases.Delete(c.Request.Context(), c.Param("user_uuid"), c.Param("purchase_uuid"))) {
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -128,7 +128,7 @@ func (h *Handler) listPurchases(c *gin.Context) {
 			return
 		}
 	}
-	purchases, err := h.purchases.List(c.Request.Context(), c.Param("user_id"), limit, offset)
+	purchases, err := h.purchases.List(c.Request.Context(), c.Param("user_uuid"), limit, offset)
 	if handlePurchaseError(c.Writer, err) {
 		return
 	}
@@ -140,7 +140,7 @@ func (h *Handler) listPurchases(c *gin.Context) {
 }
 
 func purchaseResponse(purchase domain.Purchase) dto.PurchaseResponse {
-	response := dto.PurchaseResponse{ID: purchase.ID, UserID: purchase.UserID, Currency: purchase.Currency,
+	response := dto.PurchaseResponse{Uuid: purchase.Uuid, UserUuid: purchase.UserUuid, Currency: purchase.Currency,
 		CreatedAt: purchase.CreatedAt, Items: make([]dto.PurchaseItemResponse, 0, len(purchase.Items))}
 	for _, item := range purchase.Items {
 		response.Items = append(response.Items, dto.PurchaseItemResponse{Name: item.Name, Size: item.Size,
@@ -166,14 +166,13 @@ func handlePurchaseError(w http.ResponseWriter, err error) bool {
 	return true
 }
 
-func validID(id string) bool {
-	if id == "" || len(id) > 128 || !utf8.ValidString(id) || strings.TrimSpace(id) != id {
+func validUuid(userUuid string) bool {
+	if userUuid == "" || !utf8.ValidString(userUuid) || strings.TrimSpace(userUuid) != userUuid {
 		return false
 	}
-	for _, char := range id {
-		if char == '/' || unicode.IsControl(char) {
-			return false
-		}
+	parsedUuid, err := uuid.Parse(userUuid)
+	if err != nil || parsedUuid.String() != userUuid {
+		return false
 	}
 	return true
 }

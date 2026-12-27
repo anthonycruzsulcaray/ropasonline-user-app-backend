@@ -4,22 +4,28 @@ import (
 	"errors"
 	"net/mail"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 var ErrInvalidUser = errors.New("invalid user")
 
 type User struct {
-	ID    string `json:"id"`
+	Uuid  string `json:"uuid"`
 	Name  string `json:"name"`
 	Email string `json:"email"`
 }
 
-func NewUser(id, name, email string) (User, error) {
-	id = strings.TrimSpace(id)
+func NewUser(userUuid, name, email string) (User, error) {
+	userUuid = strings.TrimSpace(userUuid)
 	name = strings.TrimSpace(name)
 	email = strings.TrimSpace(email)
 
-	if !validText(id, 128) || !validText(name, 200) || !validText(email, 254) {
+	parsedUuid, err := uuid.Parse(userUuid)
+	if err != nil || parsedUuid.String() != userUuid {
+		return User{}, ErrInvalidUser
+	}
+	if !validText(name, 200) || !validText(email, 254) {
 		return User{}, ErrInvalidUser
 	}
 
@@ -28,5 +34,5 @@ func NewUser(id, name, email string) (User, error) {
 		return User{}, ErrInvalidUser
 	}
 
-	return User{ID: id, Name: name, Email: email}, nil
+	return User{Uuid: userUuid, Name: name, Email: email}, nil
 }

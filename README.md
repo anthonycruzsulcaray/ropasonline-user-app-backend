@@ -21,6 +21,13 @@ Backend en Go con Gin para registrar usuarios y compras de prendas en PostgreSQL
    psql -U postgres -d ropasonline -v ON_ERROR_STOP=1 -f internal\infrastructure\postgres\schema.sql
    ```
 
+   Para una base existente, aplica primero las migraciones pendientes desde
+   la carpeta raíz `migration/`:
+
+   ```powershell
+   psql -U postgres -d ropasonline -v ON_ERROR_STOP=1 -f migration\001_uuid_identifiers.sql
+   ```
+
 3. Copia `.env.example` a `.env` y configura tus credenciales locales:
 
    ```powershell
@@ -35,7 +42,8 @@ Backend en Go con Gin para registrar usuarios y compras de prendas en PostgreSQL
 
 El servidor escucha en todas las interfaces en el puerto `8080` por defecto. Necesita una conexión
 válida a PostgreSQL al arrancar. El esquema se aplica manualmente y el script
-inicial no sustituye un sistema de migraciones para cambios futuros.
+inicial no sustituye las migraciones. Las migraciones futuras deben alojarse
+en la carpeta raíz `migration/` y aplicarse en orden antes de iniciar la API.
 
 | Variable | Descripción |
 | --- | --- |
@@ -58,21 +66,22 @@ La aplicación busca hacia arriba el `go.mod` más cercano y carga únicamente e
 desde `cmd\api`. Si no encuentra `go.mod` o el archivo `.env`, utiliza las
 variables del entorno.
 
-Los usuarios y compras creados se guardan en PostgreSQL. Los usuarios que
-existían solo en el adaptador de memoria anterior no se migran automáticamente.
+Los usuarios y compras creados se guardan en PostgreSQL.
+Los identificadores de usuarios y compras son UUID y se generan en formato
+texto UUID con guiones.
 
 ## API
 
 - `GET /healthz`: estado del proceso; no comprueba PostgreSQL.
 - `POST /users`: crea un usuario con `{"name":"Ana","email":"ana@example.com"}`.
-- `GET /users/{user_id}`: consulta un usuario.
-- `POST /users/{user_id}/purchases`: registra una compra para un usuario existente.
-- `GET /users/{user_id}/purchases`: lista compras, ordenadas por fecha de creación
+- `GET /users/{user_uuid}`: consulta un usuario.
+- `POST /users/{user_uuid}/purchases`: registra una compra para un usuario existente.
+- `GET /users/{user_uuid}/purchases`: lista compras, ordenadas por fecha de creación
   descendente y, en caso de empate, por identificador descendente.
-- `GET /users/{user_id}/purchases/{purchase_id}`: consulta una compra.
-- `PUT /users/{user_id}/purchases/{purchase_id}`: reemplaza completamente la
+- `GET /users/{user_uuid}/purchases/{purchase_uuid}`: consulta una compra.
+- `PUT /users/{user_uuid}/purchases/{purchase_uuid}`: reemplaza completamente la
   moneda y las prendas de la compra, conservando su fecha de creación.
-- `DELETE /users/{user_id}/purchases/{purchase_id}`: elimina la compra y sus
+- `DELETE /users/{user_uuid}/purchases/{purchase_uuid}`: elimina la compra y sus
   prendas; responde `204` sin cuerpo.
 
 Ejemplo de cuerpo para `POST` y `PUT`:
@@ -90,7 +99,7 @@ Ejemplo de cuerpo para `POST` y `PUT`:
 `unit_price_minor` es un entero en la unidad monetaria menor; por ejemplo, 4500
 centavos equivalen a 45,00 en una moneda con dos decimales. `currency` debe
 contener tres letras ASCII mayúsculas; no se verifica contra una lista de monedas.
-La respuesta contiene `id`, `user_id`, `currency`, `items`, `total_minor`
+La respuesta contiene `uuid`, `user_uuid`, `currency`, `items`, `total_minor`
 (suma de cantidad por precio unitario) y `created_at` en UTC. Las prendas se
 devuelven en el orden enviado.
 
@@ -117,8 +126,7 @@ controla inventario.
 `internal/domain` contiene reglas de negocio, `internal/application` los casos
 de uso y sus puertos, `internal/transport/http` los contratos HTTP y las rutas Gin, y
 `internal/infrastructure` contiene la configuración de entorno y los adaptadores
-de persistencia, incluido PostgreSQL. `cmd/api` compone las dependencias. El
-repositorio de usuarios en memoria queda como ejemplo para pruebas.
+de persistencia, incluido PostgreSQL. `cmd/api` compone las dependencias.
 
 ## Validar
 

@@ -9,12 +9,12 @@ import (
 	"testing"
 
 	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/application"
-	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/infrastructure/memory"
+	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/domain"
 	httptransport "github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/transport/http"
 )
 
 func TestCreateAndGetUser(t *testing.T) {
-	service := application.NewUserService(memory.NewUserRepository())
+	service := application.NewUserService(&userRepositoryFake{users: make(map[string]domain.User)})
 	handler := httptransport.NewHandler(service, nil)
 
 	request := httptest.NewRequest(http.MethodPost, "/users", bytes.NewBufferString(
@@ -28,16 +28,16 @@ func TestCreateAndGetUser(t *testing.T) {
 	}
 
 	var created struct {
-		ID string `json:"id"`
+		Uuid string `json:"uuid"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &created); err != nil {
 		t.Fatalf("decode create response: %v", err)
 	}
-	if created.ID == "" {
+	if created.Uuid == "" {
 		t.Fatal("create response has an empty user ID")
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/users/"+created.ID, nil)
+	request = httptest.NewRequest(http.MethodGet, "/users/"+created.Uuid, nil)
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 
@@ -58,14 +58,14 @@ func TestRoutingCompatibility(t *testing.T) {
 		{name: "salud", method: "GET", path: "/healthz", status: 200},
 		{name: "método de salud", method: "POST", path: "/healthz", status: 405, allowed: []string{"GET"}},
 		{name: "método de usuarios", method: "GET", path: "/users", status: 405, allowed: []string{"POST"}},
-		{name: "método de usuario", method: "DELETE", path: "/users/user-1", status: 405, allowed: []string{"GET"}},
-		{name: "método de compras", method: "PATCH", path: "/users/user-1/purchases", status: 405, allowed: []string{"GET", "POST"}},
-		{name: "método de compra", method: "POST", path: "/users/user-1/purchases/compra-1", status: 405, allowed: []string{"GET", "PUT", "DELETE"}},
-		{name: "consulta inválida en método no permitido", method: "PATCH", path: "/users/user-1/purchases?limit=%zz", status: 400},
-		{name: "consulta no permitida en compra", method: "POST", path: "/users/user-1/purchases/compra-1?x=1", status: 400},
+		{name: "método de usuario", method: "DELETE", path: "/users/" + testUserUuid, status: 405, allowed: []string{"GET"}},
+		{name: "método de compras", method: "PATCH", path: "/users/" + testUserUuid + "/purchases", status: 405, allowed: []string{"GET", "POST"}},
+		{name: "método de compra", method: "POST", path: "/users/" + testUserUuid + "/purchases/" + testPurchaseUuid, status: 405, allowed: []string{"GET", "PUT", "DELETE"}},
+		{name: "consulta inválida en método no permitido", method: "PATCH", path: "/users/" + testUserUuid + "/purchases?limit=%zz", status: 400},
+		{name: "consulta no permitida en compra", method: "POST", path: "/users/" + testUserUuid + "/purchases/" + testPurchaseUuid + "?x=1", status: 400},
 		{name: "usuario inválido", method: "GET", path: "/users/%20/purchases", status: 404},
 		{name: "usuario con barra codificada", method: "GET", path: "/users/a%2Fb/purchases", status: 404},
-		{name: "barra final de compras", method: "GET", path: "/users/user-1/purchases/", status: 404},
+		{name: "barra final de compras", method: "GET", path: "/users/" + testUserUuid + "/purchases/", status: 404},
 		{name: "ruta inexistente", method: "GET", path: "/inexistente", status: 404},
 	}
 	for _, test := range tests {

@@ -18,7 +18,7 @@ import (
 
 type UserService interface {
 	Create(ctx context.Context, name, email string) (domain.User, error)
-	GetByID(ctx context.Context, id string) (domain.User, error)
+	GetByUuid(ctx context.Context, userUuid string) (domain.User, error)
 }
 
 type Handler struct {
@@ -38,13 +38,13 @@ func NewHandler(users UserService, purchases PurchaseService) http.Handler {
 	router.GET("/healthz", handler.health)
 	usersGroup := router.Group("/users")
 	usersGroup.POST("", handler.createUser)
-	usersGroup.GET("/:user_id", handler.userByID)
-	purchasesGroup := usersGroup.Group("/:user_id/purchases", validatePurchaseIDs)
+	usersGroup.GET("/:user_uuid", handler.userByUuid)
+	purchasesGroup := usersGroup.Group("/:user_uuid/purchases", validatePurchaseIDs)
 	purchasesGroup.POST("", handler.savePurchase)
 	purchasesGroup.GET("", handler.listPurchases)
-	purchasesGroup.GET("/:purchase_id", handler.getPurchase)
-	purchasesGroup.PUT("/:purchase_id", handler.savePurchase)
-	purchasesGroup.DELETE("/:purchase_id", handler.deletePurchase)
+	purchasesGroup.GET("/:purchase_uuid", handler.getPurchase)
+	purchasesGroup.PUT("/:purchase_uuid", handler.savePurchase)
+	purchasesGroup.DELETE("/:purchase_uuid", handler.deletePurchase)
 	return router
 }
 
@@ -53,7 +53,7 @@ func methodNotAllowed(c *gin.Context) {
 	if len(parts) >= 4 && parts[1] == "users" && parts[3] == "purchases" {
 		allow := c.Writer.Header().Get("Allow")
 		c.Writer.Header().Del("Allow")
-		if !validID(parts[2]) || (len(parts) == 5 && !validID(parts[4])) {
+		if !validUuid(parts[2]) || (len(parts) == 5 && !validUuid(parts[4])) {
 			http.NotFound(c.Writer, c.Request)
 			return
 		}
@@ -87,16 +87,16 @@ func (h *Handler) createUser(c *gin.Context) {
 		http.Error(c.Writer, "error interno del servidor", http.StatusInternalServerError)
 		return
 	}
-	c.JSON(http.StatusCreated, dto.UserResponse{ID: user.ID, Name: user.Name, Email: user.Email})
+	c.JSON(http.StatusCreated, dto.UserResponse{Uuid: user.Uuid, Name: user.Name, Email: user.Email})
 }
 
-func (h *Handler) userByID(c *gin.Context) {
-	id := c.Param("user_id")
-	if !validID(id) {
+func (h *Handler) userByUuid(c *gin.Context) {
+	userUuid := c.Param("user_uuid")
+	if !validUuid(userUuid) {
 		http.NotFound(c.Writer, c.Request)
 		return
 	}
-	user, err := h.users.GetByID(c.Request.Context(), id)
+	user, err := h.users.GetByUuid(c.Request.Context(), userUuid)
 	if err != nil {
 		if errors.Is(err, application.ErrUserNotFound) {
 			http.NotFound(c.Writer, c.Request)
@@ -106,7 +106,7 @@ func (h *Handler) userByID(c *gin.Context) {
 		http.Error(c.Writer, "error interno del servidor", http.StatusInternalServerError)
 		return
 	}
-	c.JSON(http.StatusOK, dto.UserResponse{ID: user.ID, Name: user.Name, Email: user.Email})
+	c.JSON(http.StatusOK, dto.UserResponse{Uuid: user.Uuid, Name: user.Name, Email: user.Email})
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, target interface{}) bool {
