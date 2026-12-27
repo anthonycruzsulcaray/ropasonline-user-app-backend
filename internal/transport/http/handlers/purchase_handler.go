@@ -1,4 +1,4 @@
-package httptransport
+package handlers
 
 import (
 	"context"
@@ -26,7 +26,15 @@ type PurchaseService interface {
 	Delete(ctx context.Context, userUuid, purchaseUuid string) error
 }
 
-func validatePurchaseIDs(c *gin.Context) {
+type PurchaseHandler struct {
+	purchases PurchaseService
+}
+
+func NewPurchaseHandler(purchases PurchaseService) *PurchaseHandler {
+	return &PurchaseHandler{purchases: purchases}
+}
+
+func ValidatePurchaseIDs(c *gin.Context) {
 	if !validUuid(c.Param("user_uuid")) || (c.Param("purchase_uuid") != "" && !validUuid(c.Param("purchase_uuid"))) {
 		http.NotFound(c.Writer, c.Request)
 		c.Abort()
@@ -48,7 +56,7 @@ func purchaseQuery(c *gin.Context, allowQuery bool) (url.Values, bool) {
 	return query, true
 }
 
-func (h *Handler) savePurchase(c *gin.Context) {
+func (h *PurchaseHandler) Save(c *gin.Context) {
 	if _, ok := purchaseQuery(c, false); !ok {
 		return
 	}
@@ -80,7 +88,7 @@ func (h *Handler) savePurchase(c *gin.Context) {
 	c.JSON(status, purchaseResponse(purchase))
 }
 
-func (h *Handler) getPurchase(c *gin.Context) {
+func (h *PurchaseHandler) Get(c *gin.Context) {
 	if _, ok := purchaseQuery(c, false); !ok {
 		return
 	}
@@ -91,7 +99,7 @@ func (h *Handler) getPurchase(c *gin.Context) {
 	c.JSON(http.StatusOK, purchaseResponse(purchase))
 }
 
-func (h *Handler) deletePurchase(c *gin.Context) {
+func (h *PurchaseHandler) Delete(c *gin.Context) {
 	if _, ok := purchaseQuery(c, false); !ok {
 		return
 	}
@@ -101,7 +109,7 @@ func (h *Handler) deletePurchase(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-func (h *Handler) listPurchases(c *gin.Context) {
+func (h *PurchaseHandler) List(c *gin.Context) {
 	query, ok := purchaseQuery(c, true)
 	if !ok {
 		return
