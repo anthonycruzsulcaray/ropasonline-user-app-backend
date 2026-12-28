@@ -105,7 +105,7 @@ en el adaptador de persistencia, no en dominio, aplicación ni handlers.
   y lógica condicional compleja cuando una solución clara sea suficiente.
 - Escribe en español los textos descriptivos de las pruebas; conserva en inglés
   los identificadores técnicos del código.
-- Coloca los archivos de pruebas en la carpeta `Test/` de la raíz del módulo,
+- Coloca los archivos de pruebas en la carpeta `test/` de la raíz del módulo,
   usa el sufijo `_test.go` y comprueba que `go test ./...` los descubra.
 
 ## Configuración de entorno

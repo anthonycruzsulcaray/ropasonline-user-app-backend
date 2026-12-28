@@ -30,20 +30,16 @@ func run(logger *slog.Logger) (runErr error) {
 		return err
 	}
 
-	connectCtx, cancelConnect := context.WithTimeout(context.Background(), 10*time.Second)
-	db, err := postgres.Open(connectCtx, cfg)
-	cancelConnect()
-	if err != nil {
-		return err
-	}
+	connections := postgres.NewConnections(cfg)
 	defer func() {
-		if err := db.Close(); err != nil {
+		if err := connections.Close(); err != nil {
 			runErr = errors.Join(runErr, errors.New("no se pudo cerrar el pool PostgreSQL"))
 		}
 	}()
-	userRepository := postgres.NewUserRepository(db)
+	userRepository := postgres.NewUserRepository(connections)
+	purchaseRepository := postgres.NewPurchaseRepository(connections)
 	userService := application.NewUserService(userRepository)
-	purchaseService := application.NewPurchaseService(postgres.NewPurchaseRepository(db))
+	purchaseService := application.NewPurchaseService(purchaseRepository)
 	handler := httptransport.NewHandler(userService, purchaseService)
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,

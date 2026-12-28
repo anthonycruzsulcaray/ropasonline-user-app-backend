@@ -15,7 +15,7 @@ applyTo: "**/*.go"
 - Protege el estado compartido y comprueba la cancelación del contexto en
   operaciones de infraestructura.
 - No ignores errores salvo que sea deliberado y seguro.
-- Coloca los archivos de pruebas en la carpeta `Test/` de la raíz del módulo;
+- Coloca los archivos de pruebas en la carpeta `test/` de la raíz del módulo;
   usa el sufijo `_test.go` y comprueba que `go test ./...` los descubra.
 - Escribe pruebas de tabla para validaciones con varios casos y usa `t.Fatal`
   o `t.Errorf` con mensajes que indiquen la expectativa.

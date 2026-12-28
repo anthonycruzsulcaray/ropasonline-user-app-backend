@@ -40,8 +40,9 @@ Backend en Go con Gin para registrar usuarios y compras de prendas en PostgreSQL
    go run ./cmd/api
    ```
 
-El servidor escucha en todas las interfaces en el puerto `8080` por defecto. Necesita una conexión
-válida a PostgreSQL al arrancar. El esquema se aplica manualmente y el script
+El servidor escucha en todas las interfaces en el puerto `8080` por defecto. Las
+conexiones a PostgreSQL se abren al ejecutar la primera operación en cada base.
+El esquema se aplica manualmente y el script
 inicial no sustituye las migraciones. Las migraciones futuras deben alojarse
 en la carpeta raíz `migration/` y aplicarse en orden antes de iniciar la API.
 
@@ -50,13 +51,14 @@ en la carpeta raíz `migration/` y aplicarse en orden antes de iniciar la API.
 | `PORT` | Puerto HTTP, predeterminado `8080`. |
 | `DB_HOST` | Host PostgreSQL, por ejemplo `localhost`. |
 | `DB_PORT` | Puerto PostgreSQL, normalmente `5432`. |
-| `DB_NAME` | Nombre de la base de datos. |
+| `TEST_DB_NAME` | Nombre de una base de datos independiente, utilizada únicamente por las pruebas de integración. |
 | `DB_USER` | Usuario de la base de datos. |
 | `DB_PASSWORD` | Contraseña de la base de datos; puede quedar vacía si el servidor permite ese método de autenticación. |
 | `DB_SSLMODE` | `disable`, `require`, `verify-ca` o `verify-full`. El ejemplo desactiva TLS solo para desarrollo local. |
 | `DB_MAX_OPEN_CONNS` | Máximo de conexiones de esta instancia, entre 1 y 100. Ajustar considerando el límite de PostgreSQL y el número de instancias. |
 
-Todas las variables de base de datos salvo `DB_PASSWORD` son obligatorias. Las
+Todas las variables `DB_*` salvo `DB_PASSWORD` son obligatorias. `TEST_DB_NAME`
+solo es obligatoria para las pruebas de integración. Las
 variables ya definidas en el entorno tienen prioridad sobre `.env`. No
 compartas ni subas `.env`; el archivo está excluido por Git. En un entorno
 remoto usa TLS apropiado y gestiona las credenciales de forma segura.
@@ -69,6 +71,17 @@ variables del entorno.
 Los usuarios y compras creados se guardan en PostgreSQL.
 Los identificadores de usuarios y compras son UUID y se generan en formato
 texto UUID con guiones.
+
+Ambos repositorios utilizan la base `ropasonline`, definida en la
+constante `DBRopasOnline` de `internal/infrastructure/constants`. La variable
+anterior `DB_NAME` ya no selecciona la base de la API.
+Cada repositorio solicita la conexión indicando el nombre de la base; el
+administrador abre y reutiliza un pool por nombre. Un futuro repositorio de
+logs podrá solicitar otra base sin cambiar `main.go`. Los pools se cierran al
+apagar la aplicación; `DB_MAX_OPEN_CONNS` se aplica a cada uno. La base
+seleccionada debe contener las tablas requeridas por el repositorio; las
+operaciones de compras y usuarios relacionadas deben usar la misma base de
+datos. No se implementa registro de logs en otra base de datos.
 
 ## API
 
@@ -136,7 +149,8 @@ go vet ./...
 go build ./...
 ```
 
-`go test ./...` incluye una prueba real de PostgreSQL. Configura primero `.env`
-con una base de datos de pruebas y un usuario con permisos para crear y
+`go test ./...` incluye pruebas reales de PostgreSQL. Configura primero
+`TEST_DB_NAME` en `.env` con una base de datos de pruebas independiente y un
+usuario con permisos para crear y
 eliminar esquemas. La prueba crea un esquema temporal independiente y lo
 elimina al finalizar.

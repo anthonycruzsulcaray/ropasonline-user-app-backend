@@ -15,7 +15,6 @@ type Config struct {
 	Port           string
 	DBHost         string
 	DBPort         string
-	DBName         string
 	DBUser         string
 	DBPassword     string
 	DBSSLMode      string
@@ -40,13 +39,12 @@ func Load() (Config, error) {
 		Port:       port,
 		DBHost:     strings.TrimSpace(os.Getenv("DB_HOST")),
 		DBPort:     strings.TrimSpace(os.Getenv("DB_PORT")),
-		DBName:     strings.TrimSpace(os.Getenv("DB_NAME")),
 		DBUser:     strings.TrimSpace(os.Getenv("DB_USER")),
 		DBPassword: os.Getenv("DB_PASSWORD"),
 		DBSSLMode:  strings.TrimSpace(os.Getenv("DB_SSLMODE")),
 	}
-	if cfg.DBHost == "" || cfg.DBName == "" || cfg.DBUser == "" {
-		return Config{}, errors.New("DB_HOST, DB_NAME y DB_USER son obligatorios")
+	if cfg.DBHost == "" || cfg.DBUser == "" {
+		return Config{}, errors.New("DB_HOST y DB_USER son obligatorios")
 	}
 	if !validPort(cfg.DBPort) {
 		return Config{}, errors.New("DB_PORT debe ser un puerto TCP válido")

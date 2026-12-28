@@ -14,7 +14,6 @@ func TestDatabaseConfig(t *testing.T) {
 		t.Setenv("PORT", "8080")
 		t.Setenv("DB_HOST", "localhost")
 		t.Setenv("DB_PORT", "5432")
-		t.Setenv("DB_NAME", "test")
 		t.Setenv("DB_USER", "test")
 		t.Setenv("DB_PASSWORD", "")
 		t.Setenv("DB_SSLMODE", "disable")
@@ -29,7 +28,7 @@ func TestDatabaseConfig(t *testing.T) {
 	}{
 		{name: "configuración válida"},
 		{name: "host obligatorio", key: "DB_HOST", wantErr: true},
-		{name: "nombre obligatorio", key: "DB_NAME", wantErr: true},
+		{name: "nombre anterior vacío", key: "DB_NAME"},
 		{name: "usuario obligatorio", key: "DB_USER", wantErr: true},
 		{name: "puerto inválido", key: "DB_PORT", value: "65536", wantErr: true},
 		{name: "TLS inválido", key: "DB_SSLMODE", value: "prefer", wantErr: true},
@@ -59,11 +58,11 @@ func TestConfigLoadsDotenvWithEnvironmentPrecedence(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(directory, "go.mod"), []byte("module ejemplo\n"), 0600); err != nil {
 		t.Fatalf("no se pudo crear el módulo: %v", err)
 	}
-	data := []byte("DB_HOST=archivo\nDB_PORT=5432\nDB_NAME=pruebas\nDB_USER=usuario\nDB_PASSWORD=\nDB_SSLMODE=disable\nDB_MAX_OPEN_CONNS=5\n")
+	data := []byte("DB_HOST=archivo\nDB_PORT=5432\nDB_USER=usuario\nDB_PASSWORD=\nDB_SSLMODE=disable\nDB_MAX_OPEN_CONNS=5\n")
 	if err := os.WriteFile(filepath.Join(directory, ".env"), data, 0600); err != nil {
 		t.Fatalf("no se pudo crear el archivo de configuración: %v", err)
 	}
-	for _, key := range []string{"DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DB_SSLMODE", "DB_MAX_OPEN_CONNS"} {
+	for _, key := range []string{"DB_PORT", "DB_USER", "DB_PASSWORD", "DB_SSLMODE", "DB_MAX_OPEN_CONNS"} {
 		t.Setenv(key, "")
 		if err := os.Unsetenv(key); err != nil {
 			t.Fatalf("no se pudo preparar la variable %s: %v", key, err)
@@ -75,7 +74,7 @@ func TestConfigLoadsDotenvWithEnvironmentPrecedence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("se esperaba cargar .env: %v", err)
 	}
-	if cfg.DBHost != "entorno" || cfg.DBName != "pruebas" || cfg.DBMaxOpenConns != 5 {
+	if cfg.DBHost != "entorno" || cfg.DBMaxOpenConns != 5 {
 		t.Fatalf("la configuración no respetó el entorno y .env: %+v", cfg)
 	}
 }
@@ -131,7 +130,6 @@ func TestConfigFindsProjectDotenv(t *testing.T) {
 			}
 			t.Setenv("PORT", "8080")
 			t.Setenv("DB_PORT", "5432")
-			t.Setenv("DB_NAME", "pruebas")
 			t.Setenv("DB_USER", "usuario")
 			t.Setenv("DB_PASSWORD", "")
 			t.Setenv("DB_SSLMODE", "disable")

@@ -7,18 +7,23 @@ import (
 
 	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/application"
 	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/domain"
+	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/infrastructure/constants"
 )
 
 type UserRepository struct {
-	db *sql.DB
+	connections databaseProvider
 }
 
-func NewUserRepository(db *sql.DB) *UserRepository {
-	return &UserRepository{db: db}
+func NewUserRepository(connections databaseProvider) *UserRepository {
+	return &UserRepository{connections: connections}
 }
 
 func (r *UserRepository) Create(ctx context.Context, user domain.User) error {
-	_, err := r.db.ExecContext(ctx, `INSERT INTO users (uuid, name, email) VALUES ($1, $2, $3)`, user.Uuid, user.Name, user.Email)
+	db, err := r.connections.Database(ctx, constants.DBRopasOnline)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `INSERT INTO users (uuid, name, email) VALUES ($1, $2, $3)`, user.Uuid, user.Name, user.Email)
 	if err != nil {
 		return databaseError(ctx, "guardar usuario", err)
 	}
@@ -26,8 +31,12 @@ func (r *UserRepository) Create(ctx context.Context, user domain.User) error {
 }
 
 func (r *UserRepository) GetByUuid(ctx context.Context, userUuid string) (domain.User, error) {
+	db, err := r.connections.Database(ctx, constants.DBRopasOnline)
+	if err != nil {
+		return domain.User{}, err
+	}
 	var user domain.User
-	err := r.db.QueryRowContext(ctx, `SELECT uuid, name, email FROM users WHERE uuid = $1`, userUuid).Scan(&user.Uuid, &user.Name, &user.Email)
+	err = db.QueryRowContext(ctx, `SELECT uuid, name, email FROM users WHERE uuid = $1`, userUuid).Scan(&user.Uuid, &user.Name, &user.Email)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.User{}, application.ErrUserNotFound
 	}

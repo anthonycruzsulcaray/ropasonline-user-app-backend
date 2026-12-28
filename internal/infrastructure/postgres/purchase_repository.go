@@ -7,18 +7,23 @@ import (
 
 	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/application"
 	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/domain"
+	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/infrastructure/constants"
 )
 
 type PurchaseRepository struct {
-	db *sql.DB
+	connections databaseProvider
 }
 
-func NewPurchaseRepository(db *sql.DB) *PurchaseRepository {
-	return &PurchaseRepository{db: db}
+func NewPurchaseRepository(connections databaseProvider) *PurchaseRepository {
+	return &PurchaseRepository{connections: connections}
 }
 
 func (r *PurchaseRepository) Create(ctx context.Context, purchase domain.Purchase) error {
-	tx, err := r.db.BeginTx(ctx, nil)
+	db, err := r.connections.Database(ctx, constants.DBRopasOnline)
+	if err != nil {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return databaseError(ctx, "iniciar registro de compra", err)
 	}
@@ -46,7 +51,7 @@ func (r *PurchaseRepository) Create(ctx context.Context, purchase domain.Purchas
 }
 
 func (r *PurchaseRepository) GetByUuid(ctx context.Context, userUuid, purchaseUuid string) (domain.Purchase, error) {
-	purchases, err := r.queryPurchases(ctx, `	SELECT p.uuid, p.user_uuid, p.currency, p.created_at,
+	purchases, err := r.queryPurchases(ctx, constants.DBRopasOnline, `	SELECT p.uuid, p.user_uuid, p.currency, p.created_at,
 	i.name, i.size, i.color, i.quantity, i.unit_price_minor
 	FROM purchases p JOIN purchase_items i ON i.purchase_uuid = p.uuid
 	WHERE p.user_uuid = $1 AND p.uuid = $2 ORDER BY i.position`, userUuid, purchaseUuid)
@@ -60,7 +65,7 @@ func (r *PurchaseRepository) GetByUuid(ctx context.Context, userUuid, purchaseUu
 }
 
 func (r *PurchaseRepository) List(ctx context.Context, userUuid string, limit, offset int) ([]domain.Purchase, error) {
-	return r.queryPurchases(ctx, `WITH page AS (
+	return r.queryPurchases(ctx, constants.DBRopasOnline, `WITH page AS (
 		SELECT uuid, user_uuid, currency, created_at FROM purchases
 		WHERE user_uuid = $1 ORDER BY created_at DESC, uuid DESC LIMIT $2 OFFSET $3
 	)
@@ -70,7 +75,11 @@ func (r *PurchaseRepository) List(ctx context.Context, userUuid string, limit, o
 }
 
 func (r *PurchaseRepository) Update(ctx context.Context, purchase domain.Purchase) (domain.Purchase, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
+	db, err := r.connections.Database(ctx, constants.DBRopasOnline)
+	if err != nil {
+		return domain.Purchase{}, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.Purchase{}, databaseError(ctx, "iniciar actualización de compra", err)
 	}
@@ -98,7 +107,11 @@ func (r *PurchaseRepository) Update(ctx context.Context, purchase domain.Purchas
 }
 
 func (r *PurchaseRepository) Delete(ctx context.Context, userUuid, purchaseUuid string) error {
-	result, err := r.db.ExecContext(ctx, `DELETE FROM purchases WHERE user_uuid = $1 AND uuid = $2`, userUuid, purchaseUuid)
+	db, err := r.connections.Database(ctx, constants.DBRopasOnline)
+	if err != nil {
+		return err
+	}
+	result, err := db.ExecContext(ctx, `DELETE FROM purchases WHERE user_uuid = $1 AND uuid = $2`, userUuid, purchaseUuid)
 	if err != nil {
 		return databaseError(ctx, "eliminar compra", err)
 	}
@@ -125,8 +138,12 @@ func insertItems(ctx context.Context, tx *sql.Tx, purchase domain.Purchase) erro
 	return nil
 }
 
-func (r *PurchaseRepository) queryPurchases(ctx context.Context, query string, args ...interface{}) ([]domain.Purchase, error) {
-	rows, err := r.db.QueryContext(ctx, query, args...)
+func (r *PurchaseRepository) queryPurchases(ctx context.Context, databaseName, query string, args ...interface{}) ([]domain.Purchase, error) {
+	db, err := r.connections.Database(ctx, databaseName)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, databaseError(ctx, "consultar compras", err)
 	}

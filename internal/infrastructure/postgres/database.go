@@ -8,19 +8,63 @@ import (
 	"net"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/infrastructure/config"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
-func Open(ctx context.Context, cfg config.Config) (*sql.DB, error) {
+type Connections struct {
+	lock      chan struct{}
+	config    config.Config
+	databases map[string]*sql.DB
+	isClosed  bool
+}
+
+type databaseProvider interface {
+	Database(context.Context, string) (*sql.DB, error)
+}
+
+func NewConnections(cfg config.Config) *Connections {
+	connections := &Connections{
+		lock:      make(chan struct{}, 1),
+		config:    cfg,
+		databases: make(map[string]*sql.DB),
+	}
+	connections.lock <- struct{}{}
+	return connections
+}
+
+func (connections *Connections) Database(ctx context.Context, name string) (*sql.DB, error) {
+	if connections == nil {
+		return nil, errors.New("el administrador de conexiones PostgreSQL es obligatorio")
+	}
+	if strings.TrimSpace(name) == "" {
+		return nil, errors.New("el nombre de la base de datos es obligatorio")
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-connections.lock:
+	}
+	defer func() { connections.lock <- struct{}{} }()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if connections.isClosed {
+		return nil, errors.New("el administrador de conexiones PostgreSQL está cerrado")
+	}
+	if db, ok := connections.databases[name]; ok {
+		return db, nil
+	}
+	cfg := connections.config
 	connection := url.URL{
 		Scheme:  "postgres",
 		User:    url.UserPassword(cfg.DBUser, cfg.DBPassword),
 		Host:    net.JoinHostPort(cfg.DBHost, cfg.DBPort),
-		Path:    "/" + cfg.DBName,
-		RawPath: "/" + url.PathEscape(cfg.DBName),
+		Path:    "/" + name,
+		RawPath: "/" + url.PathEscape(name),
 	}
 	query := connection.Query()
 	query.Set("sslmode", cfg.DBSSLMode)
@@ -39,7 +83,24 @@ func Open(ctx context.Context, cfg config.Config) (*sql.DB, error) {
 		}
 		return nil, databaseError(ctx, "conectar con PostgreSQL", err)
 	}
+	connections.databases[name] = db
 	return db, nil
+}
+
+func (connections *Connections) Close() error {
+	<-connections.lock
+	defer func() { connections.lock <- struct{}{} }()
+	if connections.isClosed {
+		return nil
+	}
+	connections.isClosed = true
+	var closeErr error
+	for _, db := range connections.databases {
+		if err := db.Close(); err != nil {
+			closeErr = errors.Join(closeErr, errors.New("no se pudo cerrar un pool PostgreSQL"))
+		}
+	}
+	return closeErr
 }
 
 func databaseError(ctx context.Context, operation string, err error) error {

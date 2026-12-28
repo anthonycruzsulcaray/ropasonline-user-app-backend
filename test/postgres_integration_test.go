@@ -3,42 +3,99 @@ package test
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/application"
 	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/domain"
 	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/infrastructure/config"
+	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/infrastructure/constants"
 	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/infrastructure/postgres"
 	httptransport "github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/transport/http"
 	"github.com/anthonycruzsulcaray/ropasonline-user-app-backend/internal/transport/http/dto"
 )
 
-func TestPostgresPurchasePersistence(t *testing.T) {
-	t.Chdir("..")
+func loadPostgresTestConfig(t *testing.T) (config.Config, string) {
+	t.Helper()
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatalf("configuración de PostgreSQL de pruebas inválida: %v", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	databaseName := strings.TrimSpace(os.Getenv("TEST_DB_NAME"))
+	if databaseName == "" {
+		t.Fatal("TEST_DB_NAME debe indicar una base de datos de pruebas")
+	}
+	return cfg, databaseName
+}
+
+type testDatabase struct {
+	db *sql.DB
+}
+
+func (database testDatabase) Database(ctx context.Context, name string) (*sql.DB, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if name != constants.DBRopasOnline {
+		return nil, errors.New("base de datos inesperada en la prueba")
+	}
+	return database.db, nil
+}
+
+func TestPostgresOpenSelectsDatabase(t *testing.T) {
+	t.Setenv("DB_NAME", "nombre_que_no_debe_utilizarse")
+	cfg, databaseName := loadPostgresTestConfig(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	db, err := postgres.Open(ctx, cfg)
+	connections := postgres.NewConnections(cfg)
+	db, err := connections.Database(ctx, databaseName)
 	if err != nil {
-		t.Fatalf("no se pudo conectar a PostgreSQL de pruebas: %v", err)
+		t.Fatalf("no se pudo conectar a la base solicitada: %v", err)
 	}
 	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
+		if err := connections.Close(); err != nil {
 			t.Errorf("no se pudo cerrar el pool de pruebas: %v", err)
 		}
 	})
+	reused, err := connections.Database(ctx, databaseName)
+	if err != nil || reused != db {
+		t.Fatalf("no se reutilizó el pool de la base solicitada: %v", err)
+	}
+	var actualName string
+	if err := db.QueryRowContext(ctx, "SELECT current_database()").Scan(&actualName); err != nil {
+		t.Fatalf("no se pudo consultar la base seleccionada: %v", err)
+	}
+	if actualName != databaseName {
+		t.Errorf("se seleccionó la base %q en lugar de %q", actualName, databaseName)
+	}
+}
+
+func TestPostgresPurchasePersistence(t *testing.T) {
+	t.Chdir("..")
+	cfg, databaseName := loadPostgresTestConfig(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	connections := postgres.NewConnections(cfg)
+	t.Cleanup(func() {
+		if err := connections.Close(); err != nil {
+			t.Errorf("no se pudo cerrar el pool de pruebas: %v", err)
+		}
+	})
+	db, err := connections.Database(ctx, databaseName)
+	if err != nil {
+		t.Fatalf("no se pudo conectar a PostgreSQL de pruebas: %v", err)
+	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
+	repositoryDatabase := testDatabase{db: db}
 
 	var random [12]byte
 	if _, err := rand.Read(random[:]); err != nil {
@@ -73,7 +130,8 @@ func TestPostgresPurchasePersistence(t *testing.T) {
 		t.Fatalf("no se pudo aplicar la migración de UUID: %v", err)
 	}
 
-	users := application.NewUserService(postgres.NewUserRepository(db))
+	userRepository := postgres.NewUserRepository(repositoryDatabase)
+	users := application.NewUserService(userRepository)
 	user, err := users.Create(ctx, "Ana", "ana@example.com")
 	if err != nil {
 		t.Fatalf("no se pudo guardar el usuario: %v", err)
@@ -82,7 +140,7 @@ func TestPostgresPurchasePersistence(t *testing.T) {
 	if err != nil || storedUser != user {
 		t.Fatalf("no se pudo recuperar el usuario: %+v, %v", storedUser, err)
 	}
-	repo := postgres.NewPurchaseRepository(db)
+	repo := postgres.NewPurchaseRepository(repositoryDatabase)
 	service := application.NewPurchaseService(repo)
 	items := []domain.PurchaseItem{
 		{Name: "Camisa", Size: "M", Color: "Azul", Quantity: 2, UnitPriceMinor: 1200},
@@ -139,10 +197,9 @@ func TestPostgresPurchasePersistence(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &created); err != nil || created.TotalMinor != 2400 || created.Uuid == "" {
 		t.Fatalf("respuesta de creación inesperada: %+v, %v", created, err)
 	}
-	handler = httptransport.NewHandler(
-		application.NewUserService(postgres.NewUserRepository(db)),
-		application.NewPurchaseService(postgres.NewPurchaseRepository(db)),
-	)
+	userRepository = postgres.NewUserRepository(repositoryDatabase)
+	repo = postgres.NewPurchaseRepository(repositoryDatabase)
+	handler = httptransport.NewHandler(application.NewUserService(userRepository), application.NewPurchaseService(repo))
 	response = requestPurchase(t, handler, http.MethodGet, "/users/"+user.Uuid+"/purchases/"+created.Uuid, "", http.StatusOK)
 	var fetched dto.PurchaseResponse
 	if err := json.Unmarshal(response.Body.Bytes(), &fetched); err != nil || fetched.Uuid != created.Uuid || fetched.TotalMinor != 2400 {
